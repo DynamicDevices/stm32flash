@@ -44,7 +44,7 @@
 #include <windows.h>
 #endif
 
-#define VERSION "0.7"
+#define VERSION "0.8"
 
 /* device globals */
 stm32_t		*stm		= NULL;
@@ -340,6 +340,12 @@ int main(int argc, char* argv[]) {
 		fprintf(diag, "Option 2     : 0x%02x\n", stm->option2);
 	}
 	fprintf(diag, "Device ID    : 0x%04x (%s)\n", stm->pid, stm->dev->name);
+	fprintf(diag, "Device flags : 0x%x", stm->dev->flags);
+	if (stm->dev->flags & F_OBLL)
+		fprintf(diag, " (F_OBLL: OBL_LAUNCH supported)");
+	if (stm->dev->flags & F_PEMPTY)
+		fprintf(diag, " (F_PEMPTY: PEMPTY toggle supported)");
+	fprintf(diag, "\n");
 	fprintf(diag, "- RAM        : Up to %dKiB  (%db reserved by bootloader)\n", (stm->dev->ram_end - 0x20000000) / 1024, stm->dev->ram_start - 0x20000000);
 	fprintf(diag, "- Flash      : Up to %dKiB (size first sector: %dx%d)\n", (stm->dev->fl_end - stm->dev->fl_start ) / 1024, stm->dev->fl_pps, stm->dev->fl_ps[0]);
 	fprintf(diag, "- Option bytes  : %db\n", stm->dev->opt_end - stm->dev->opt_start + 1);
@@ -656,7 +662,7 @@ close:
 		fprintf(diag, "\nStarting execution at address 0x%08x... ", execute);
 		fflush(diag);
 		if (stm32_go(stm, execute) == STM32_ERR_OK) {
-			reset_flag = 0;
+			/* Don't clear reset_flag here - we may need to do OBL_LAUNCH reset */
 			fprintf(diag, "done.\n");
 		} else
 			fprintf(diag, "failed.\n");

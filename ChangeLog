@@ -1,3 +1,12 @@
+0.8 (2026-01-08)
+
+- Add OBL_LAUNCH support for STM32L43xxx/44xxx to clear empty flash flag (Alex J Lennon)
+  This allows the device to exit bootloader mode after flashing without requiring
+  a power-on reset by automatically reloading option bytes.
+  Changed from direct FLASH_CR register manipulation to using the write unprotect
+  bootloader command (0x73) per AN4221, which is the recommended API method for
+  reloading option bytes.
+
 0.7 (2022-03-26)
 
 - Fix I2C page-by-page erase (Yann Sionneau)

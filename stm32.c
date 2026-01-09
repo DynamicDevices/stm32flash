@@ -105,14 +105,24 @@ static const uint32_t stm_reset_code_length = sizeof(stm_reset_code);
  * address 0x08000 0000 is read as 0xFFFF FFFF, otherwise it is cleared. It means a power
  * on or setting of OBL_LAUNCH bit in FLASH_CR register is needed to clear this flag after
  * programming of a virgin device to execute user code after System reset.
+ *
+ * For STM32L43xxx/44xxx: The write unprotect bootloader command (0x73) reloads option bytes
+ * and resets the device, clearing the empty flash flag. This is the recommended method
+ * per AN4221 instead of directly writing to FLASH_CR.
+ *
+ * Legacy OBL_LAUNCH code (kept for reference, not currently used):
+ * OBL_LAUNCH bit (bit 13) in FLASH_CR triggers option byte reload.
+ * We read FLASH_CR, OR the OBL_LAUNCH bit, then write it back to preserve other bits.
  */
 static const uint8_t stm_obl_launch_code[] = {
 	0x01, 0x49,		// ldr     r1, [pc, #4] ; (<FLASH_CR>)
-	0x02, 0x4A,		// ldr     r2, [pc, #8] ; (<OBL_LAUNCH>)
-	0x0A, 0x60,		// str     r2, [r1, #0]
+	0x0B, 0x68,		// ldr     r3, [r1, #0] ; Read current FLASH_CR
+	0x02, 0x4A,		// ldr     r2, [pc, #8] ; (<OBL_LAUNCH_MASK>)
+	0x13, 0x43,		// orrs    r3, r2       ; OR OBL_LAUNCH bit
+	0x0B, 0x60,		// str     r3, [r1, #0] ; Write back to FLASH_CR
 	0xfe, 0xe7,		// endless: b endless
 	0x10, 0x20, 0x02, 0x40, // address: FLASH_CR = 40022010
-	0x00, 0x20, 0x00, 0x00  // value: OBL_LAUNCH = 00002000
+	0x00, 0x20, 0x00, 0x00  // value: OBL_LAUNCH_MASK = 00002000 (bit 13)
 };
 
 static const uint32_t stm_obl_launch_code_length = sizeof(stm_obl_launch_code);
@@ -1023,6 +1033,9 @@ static stm32_err_t stm32_run_raw_code(const stm32_t *stm,
 		return STM32_ERR_UNKNOWN;
 	}
 
+	fprintf(stderr, "DEBUG: Writing code to RAM at 0x%08x (size: %u bytes)\n",
+		target_address, length);
+
 	mem = malloc(length);
 	if (!mem)
 		return STM32_ERR_UNKNOWN;
@@ -1035,7 +1048,9 @@ static stm32_err_t stm32_run_raw_code(const stm32_t *stm,
 	address = target_address;
 	while (length > 0) {
 		w = length > 256 ? 256 : length;
+		fprintf(stderr, "DEBUG: Writing %u bytes to 0x%08x\n", w, address);
 		if (stm32_write_memory(stm, address, pos, w) != STM32_ERR_OK) {
+			fprintf(stderr, "DEBUG: Failed to write code to RAM\n");
 			free(mem);
 			return STM32_ERR_UNKNOWN;
 		}
@@ -1046,6 +1061,7 @@ static stm32_err_t stm32_run_raw_code(const stm32_t *stm,
 	}
 
 	free(mem);
+	fprintf(stderr, "DEBUG: Code written, executing at 0x%08x\n", target_address);
 	return stm32_go(stm, target_address);
 }
 
@@ -1080,12 +1096,18 @@ stm32_err_t stm32_reset_device(const stm32_t *stm)
 	uint32_t target_address = stm->dev->ram_start;
 
 	if (stm->dev->flags & F_OBLL) {
-		/* set the OBL_LAUNCH bit to reset device (see RM0360, 2.5) */
-		return stm32_run_raw_code(stm, target_address, stm_obl_launch_code, stm_obl_launch_code_length);
+		/* Use write unprotect command to reload option bytes (see AN4221) */
+		/* The write unprotect command causes option bytes to be reloaded and device reset */
+		fprintf(stderr, "Using write unprotect command to reload option bytes (device: %s, flags: 0x%x)\n",
+			stm->dev->name, stm->dev->flags);
+		return stm32_wunprot_memory(stm);
 	} else if (stm->dev->flags & F_PEMPTY) {
 		/* clear the PEMPTY bit to reset the device (see RM0394) */
+		fprintf(stderr, "Using PEMPTY toggle to reset device (device: %s)\n", stm->dev->name);
 		return stm32_run_raw_code(stm, target_address, stm_pempty_launch_code, stm_pempty_launch_code_length);
 	} else {
+		fprintf(stderr, "Using standard reset (device: %s, flags: 0x%x)\n",
+			stm->dev->name, stm->dev->flags);
 		return stm32_run_raw_code(stm, target_address, stm_reset_code, stm_reset_code_length);
 	}
 }

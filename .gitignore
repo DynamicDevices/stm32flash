@@ -1,3 +1,28 @@
+# Build artifacts
 stm32flash
 *.o
+*.a
+*.so
+*.la
+*.lo
 parsers/parsers.a
+
+# Autotools generated files
+configure
+Makefile.in
+aclocal.m4
+autom4te.cache/
+config.log
+config.status
+config.h
+config.h.in
+stamp-h1
+.deps/
+.libs/
+m4/
+
+# Backup files
+*~
+*.bak
+*.swp
+*.tmp
